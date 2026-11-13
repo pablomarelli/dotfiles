@@ -432,7 +432,7 @@
 {{ if eq $profile "full" }}
       "Devops-MCP-hub": {
         "command": [
-          "{{ .chezmoi.homeDir }}/.local/bin/uvx",
+          "uvx",
           "mcp-proxy-for-aws@1.6.5",
           "https://mcp-devops-services-gpnvcnqr9d.gateway.bedrock-agentcore.us-east-1.amazonaws.com/mcp",
           "--service",
