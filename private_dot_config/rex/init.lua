@@ -27,19 +27,18 @@ local function pick_from(opts)
 end
 
 local function find_rex_bin()
+  local candidates = {}
   local bin_dir = os.getenv("REX_BIN_DIR")
+  if bin_dir and bin_dir ~= "" then
+    candidates[#candidates + 1] = bin_dir .. "/rex"
+  end
   local home = os.getenv("HOME") or ""
-  local candidates = {
-    bin_dir and (bin_dir .. "/rex") or nil,
-    home .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex",
-    home .. "/.local/bin/rex",
-    "/usr/bin/rex",
-  }
+  candidates[#candidates + 1] = home .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+  candidates[#candidates + 1] = home .. "/.local/bin/rex"
+  candidates[#candidates + 1] = "/usr/bin/rex"
   for _, p in ipairs(candidates) do
-    if p then
-      local f = io.open(p, "r")
-      if f then f:close(); return p end
-    end
+    local f = io.open(p, "r")
+    if f then f:close(); return p end
   end
   return "rex"
 end
