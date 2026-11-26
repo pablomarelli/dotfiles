@@ -120,21 +120,35 @@ local function each_server(fn)
   end
 end
 
+-- Cross-host toggle target for alt+. (in-memory; tracks picker and alt+. switches).
+local last_session_target = nil
+
+local function remember_last_session(ctx, target_session_id)
+  if ctx.session_id and ctx.session_id ~= target_session_id then
+    last_session_target = { host = ctx.server or "__home__", session_id = ctx.session_id }
+  end
+end
+
 local function select_session(ctx, host, session_id, window_id)
   local target = { session_id = session_id }
   if window_id ~= nil and window_id ~= "" then
     target.window_id = window_id
   end
-  if host == "" then
+  if host == "" or (host == "__home__" and ctx.server == nil) then
     rex.client.queue("session.select", target)
+    remember_last_session(ctx, session_id)
     return
   end
   if host == "__home__" then
     local argv = { find_rex_bin(), "do", "session.select", "session_id=" .. session_id }
     if target.window_id then argv[#argv + 1] = "window_id=" .. target.window_id end
     local r = rex.exec(argv, { timeout = 5 })
-    if r ~= nil and r.ok then return end
+    if r ~= nil and r.ok then
+      remember_last_session(ctx, session_id)
+      return
+    end
     rex.client.queue("session.select", target)
+    remember_last_session(ctx, session_id)
     return
   end
 
@@ -173,6 +187,7 @@ local function select_session(ctx, host, session_id, window_id)
     args      = target,
   })
   if perr ~= nil then error(perr, 0) end
+  remember_last_session(ctx, session_id)
 end
 
 local function block_folder(srv, session_id, block_id)
@@ -383,6 +398,11 @@ rex.action{
   category    = "Session",
   keywords    = "session history recent toggle alternate last previous",
   run         = function(ctx, args)
+    if last_session_target ~= nil and last_session_target.session_id ~= ctx.session_id then
+      local target = last_session_target
+      select_session(ctx, target.host, target.session_id)
+      return
+    end
     go_back(function(view) return { not_session_id = view.session_id } end)
   end,
 }
