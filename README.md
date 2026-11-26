@@ -148,6 +148,7 @@ GitHub Actions runs the lightweight installer/template tests. The Docker sandbox
 | File | Description |
 |---|---|
 | `~/.config/ghostty/` | Ghostty config + 40 GLSL shaders — macOS + Linux |
+| `~/.config/rex/` | Rex config (`init.lua`) with native session and tab pickers |
 
 ### Multiplexer
 | File | Description |
