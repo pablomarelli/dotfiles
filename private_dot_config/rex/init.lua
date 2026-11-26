@@ -26,6 +26,89 @@ local function pick_from(opts)
   error(why .. (detail and (": " .. detail) or ""), 0)
 end
 
+local function find_rex_bin()
+  local bin_dir = os.getenv("REX_BIN_DIR")
+  local home = os.getenv("HOME") or ""
+  local candidates = {
+    bin_dir and (bin_dir .. "/rex") or nil,
+    home .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex",
+    home .. "/.local/bin/rex",
+    "/usr/bin/rex",
+  }
+  for _, p in ipairs(candidates) do
+    if p then
+      local f = io.open(p, "r")
+      if f then f:close(); return p end
+    end
+  end
+  return "rex"
+end
+
+-- When an action is invoked from a remote host (ctx.server ~= nil), Rex does
+-- not include the home server in rex.servers(). Query it locally via rex CLI.
+local function home_sessions()
+  local r = rex.exec({ find_rex_bin(), "ls", "--json" }, { timeout = 5 })
+  if r == nil or not r.ok then return {} end
+  local data = rex.json.decode(r.stdout)
+  return data and data.sessions or {}
+end
+
+local HOME_WINDOWS_SCRIPT = [[
+local function block_folder(sid, bid)
+  local proc = rex.block.call("com.superlogical.terminal", "process", { session_id = sid, block_id = bid })
+  if proc == nil then return "" end
+  local cwd = proc.foreground and proc.foreground.cwd or ""
+  if cwd == "" then
+    for _, a in ipairs(proc.ancestors or {}) do
+      if a.cwd and a.cwd ~= "" then cwd = a.cwd; break end
+    end
+  end
+  if cwd == "" then return "" end
+  if cwd == proc.home then return "~" end
+  if cwd == "/" then return "/" end
+  return cwd:gsub("/+$", ""):match("[^/]+$") or ""
+end
+local function win_name(sid, idx, win)
+  local label = win.label or ""
+  if not label:match("^Window %x%x%x%x%x%x%x%x$") then return label end
+  local bid, title = win.focused_block_id, ""
+  for _, layer in ipairs(win.layers or {}) do
+    for _, b in ipairs(layer.blocks or {}) do
+      local res = rex.block.call("com.superlogical.terminal", "title", { session_id = sid, block_id = b.block_id })
+      local c = res and res.title or ""
+      if c:sub(1, 5) == "OC | " and #c > 5 then return c:sub(6) end
+      if b.block_id == bid and c ~= "" then title = c end
+    end
+  end
+  if title ~= "" then return title end
+  local folder = bid and block_folder(sid, bid) or ""
+  return "Unnamed: " .. (folder ~= "" and folder or ("#" .. idx))
+end
+local out = {}
+local res = rex.call("session.list")
+for _, s in ipairs(res and res.sessions or {}) do
+  local attached = false
+  local view = rex.session.view{ session_id = s.session_id }
+  if view == nil then
+    local _, aerr = rex.session.attach{ session_id = s.session_id }
+    if aerr == nil then attached = true; view = rex.session.view{ session_id = s.session_id } end
+  end
+  if view ~= nil then
+    for i, w in ipairs(view.windows or {}) do
+      out[#out + 1] = { session_id = s.session_id, session_label = s.label, window_id = w.window_id, title = win_name(s.session_id, i, w) }
+    end
+  end
+  if attached then rex.session.detach{ session_id = s.session_id } end
+end
+io.write(rex.json.encode(out))
+]]
+
+local function home_windows()
+  local r = rex.exec({ find_rex_bin(), "do", "-" }, { stdin = HOME_WINDOWS_SCRIPT, timeout = 8 })
+  if r == nil or not r.ok then return {} end
+  return rex.json.decode(r.stdout) or {}
+end
+
 local function each_server(fn)
   fn("", rex)
   for _, host in ipairs(rex.servers() or {}) do
@@ -39,6 +122,14 @@ local function select_session(ctx, host, session_id, window_id)
     target.window_id = window_id
   end
   if host == "" then
+    rex.client.queue("session.select", target)
+    return
+  end
+  if host == "__home__" then
+    local argv = { find_rex_bin(), "do", "session.select", "session_id=" .. session_id }
+    if target.window_id then argv[#argv + 1] = "window_id=" .. target.window_id end
+    local r = rex.exec(argv, { timeout = 5 })
+    if r ~= nil and r.ok then return end
     rex.client.queue("session.select", target)
     return
   end
@@ -153,6 +244,19 @@ rex.action{
         end
       end
     end)
+    if ctx.server ~= nil then
+      for _, s in ipairs(home_sessions()) do
+        if not seen[s.session_id] then
+          seen[s.session_id] = true
+          items[#items + 1] = {
+            id       = "__home__|" .. s.session_id,
+            title    = s.label,
+            subtitle = "local",
+            icon     = "terminal",
+          }
+        end
+      end
+    end
     local picked = pick_from{
       title       = "Rex sessions",
       placeholder = "Filter sessions",
@@ -206,6 +310,18 @@ rex.action{
         end
       end
     end)
+    if ctx.server ~= nil then
+      for _, w in ipairs(home_windows()) do
+        if not seen[w.session_id] then
+          items[#items + 1] = {
+            id       = "__home__|" .. w.session_id .. "|" .. w.window_id,
+            title    = w.title,
+            subtitle = "local / " .. w.session_label,
+            icon     = "terminal",
+          }
+        end
+      end
+    end
     local picked = pick_from{
       title       = "Rex tabs",
       placeholder = "Filter tabs",
