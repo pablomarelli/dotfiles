@@ -19,6 +19,11 @@ rex.host{
   icon     = "globe",
 }
 
+-- Built-in rules already cover claude, codex, and opencode.
+rex.set("resume.trust.nvim", {
+  command = { "nvim", "-S", rex.match.under("~/.local/state/nvim/sessions") },
+})
+
 local function pick_from(opts)
   local picked, why, detail = rex.ui.pick(opts)
   if picked ~= nil then return picked end
